@@ -1,0 +1,63 @@
+window.overlay-window,
+.overlay-root {
+  background-color: transparent;
+  color: #ffffff;
+}
+
+.stage-banner {
+  padding: 10px 18px;
+  background-color: rgba(20, 22, 28, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+}
+
+.expanded-panel {
+  padding: 16px 24px;
+}
+
+.overlay-button {
+  min-height: 28px;
+  margin-left: 6px;
+  padding: 3px 10px;
+  background-color: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  border-radius: 5px;
+}
+
+.overlay-button:hover {
+  background-color: rgba(255, 255, 255, 0.24);
+}
+
+.compact-control,
+.hidden-control {
+  margin: 16px 24px;
+  padding: 4px;
+  background-color: rgba(20, 22, 28, 0.88);
+  border-radius: 6px;
+}
+
+.stage-title {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.stage-status {
+  margin-top: 2px;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+}
+
+.danmaku-feed {
+  min-height: 48px;
+  margin-top: 6px;
+  padding: 8px 12px;
+  background-color: rgba(238, 242, 247, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.24);
+}
+
+.danmaku-message {
+  font-weight: 700;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+}

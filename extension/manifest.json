@@ -1,0 +1,16 @@
+{
+  "manifest_version": 2,
+  "name": "BiliOverlay 弹幕桥接",
+  "version": "0.1.2",
+  "description": "将当前 Bilibili 直播页显示的弹幕转发给本机 BiliOverlay 浮层。",
+  "permissions": ["*://live.bilibili.com/*", "ws://127.0.0.1:17321/*"],
+  "background": { "scripts": ["background.js"], "persistent": true },
+  "content_scripts": [{
+    "matches": ["*://live.bilibili.com/*"],
+    "js": ["content.js"],
+    "run_at": "document_idle"
+  }],
+  "browser_specific_settings": {
+    "gecko": { "id": "bilioverlay-bridge@local", "strict_min_version": "109.0" }
+  }
+}

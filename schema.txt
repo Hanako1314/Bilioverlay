@@ -1,0 +1,308 @@
+BiliOverlay Schema
+==================
+
+1. 项目目标
+-----------
+
+在 niri Wayland 桌面环境中运行一个 Bilibili 直播弹幕悬浮层（Danmaku Overlay），
+实时读取直播间消息并显示在当前界面的最上方，同时支持收起、隐藏、鼠标穿透和互动扩展。
+
+程序不通过截图 OCR 或抓取网页 DOM 读取消息，而是通过 Bilibili 直播消息连接接收弹幕事件。
+
+2. 目标环境
+-----------
+
+- 桌面环境：niri
+- 显示协议：Wayland
+- 浮层协议：wlr-layer-shell
+- 推荐实现：Rust + GTK4 + gtk4-layer-shell
+- 异步运行时：Tokio
+- 本地控制：Unix Domain Socket
+- 数据存储：SQLite 或本地文本日志
+
+3. 总体架构
+-----------
+
+Bilibili 房间信息与弹幕鉴权接口
+        |
+        v
+直播 WebSocket 连接、心跳与自动重连
+        |
+        v
+协议解析与事件标准化
+        |
+        v
+过滤、限流和互动规则
+        |
+        +--------------------+
+        |                    |
+        v                    v
+GTK4 Danmaku Overlay     互动事件输出
+                             |
+                             +-- TTS
+                             +-- 游戏控制
+                             +-- 音效或动画
+                             +-- 投票、点歌、抽奖
+
+建议将弹幕接收模块和浮层渲染模块分离，通过内部消息通道连接。
+这样即使浮层暂时隐藏，消息接收和互动逻辑仍可继续运行。
+
+4. Wayland 浮层配置
+-------------------
+
+- Layer：overlay
+- Anchor：top + left + right
+- Exclusive zone：0
+- Keyboard interactivity：none
+- Background：transparent
+- Namespace：bili-danmaku-overlay
+- 默认高度：120 至 180 logical pixels
+- 默认位置：屏幕顶部
+- 默认显示器：当前指定显示器
+- 可选模式：所有显示器分别创建浮层
+
+使用 overlay layer，使浮层保持在普通窗口上方；全屏窗口上方行为取决于 niri/Wayland 合成器的 layer-shell 实现。
+Exclusive zone 必须为 0，避免挤压 niri 中的平铺窗口。
+
+5. 显示状态
+-----------
+
+程序提供三个显示状态：
+
+5.1 Expanded（展开）
+
+- 在屏幕顶部显示多行横向滚动弹幕。
+- 显示用户名、消息正文和可选事件图标。
+- 可配置字体大小、速度、透明度、轨道数量和消息停留时间。
+- 弹幕主体区域默认鼠标穿透。
+- 右上角保留可点击的收起按钮。
+
+5.2 Compact（迷你）
+
+- 收起到屏幕右上角。
+- 仅显示状态图标、连接状态和未读消息数量。
+- 点击迷你控件可以恢复 Expanded 状态。
+- 迷你控件以外的区域不拦截鼠标输入。
+
+5.3 Hidden（隐藏）
+
+- 不渲染任何浮层内容。
+- 后台继续接收弹幕。
+- 通过 niri 全局快捷键、控制命令或托盘入口恢复。
+- 可配置隐藏期间是否累计未读数量。
+
+状态切换：
+
+Expanded -> Compact -> Hidden
+Hidden -> Expanded
+Compact -> Expanded
+
+6. 输入与鼠标行为
+-----------------
+
+- 弹幕显示区域必须鼠标穿透，不能影响下层窗口操作。
+- 仅收起按钮、迷你控件和设置面板接收鼠标事件。
+- 浮层默认不获取键盘焦点。
+- 全局快捷键由 niri 处理，不依赖浮层获得焦点。
+- 打开设置面板时，可临时启用键盘交互；关闭后恢复 none。
+
+7. niri 快捷键
+--------------
+
+建议在 ~/.config/niri/config.kdl 中配置：
+
+binds {
+    Mod+Shift+O { spawn "bilioverlayctl" "toggle"; }
+    Mod+Ctrl+Shift+O { spawn "bilioverlayctl" "hide"; }
+}
+
+控制命令：
+
+- bilioverlayctl show
+- bilioverlayctl compact
+- bilioverlayctl hide
+- bilioverlayctl toggle
+- bilioverlayctl status
+- bilioverlayctl pause
+- bilioverlayctl resume
+
+bilioverlayctl 通过 Unix Domain Socket 向主程序发送控制消息。
+主程序应采用单实例运行，重复启动时只向已有实例发送命令。
+
+8. 弹幕事件
+-----------
+
+首版支持：
+
+- 普通弹幕
+- Super Chat
+- 礼物
+- 用户进入直播间
+- 关注事件（接口可用时）
+- 系统消息
+- 连接、断线和重连状态
+
+统一事件结构：
+
+Event {
+    id
+    event_type
+    room_id
+    user_id
+    user_name
+    content
+    color
+    timestamp
+    metadata
+}
+
+event_type 可取：
+
+- danmaku
+- super_chat
+- gift
+- user_enter
+- follow
+- system
+- connection
+
+9. 消息过滤与限流
+-----------------
+
+- 可按事件类型启用或禁用显示。
+- 支持屏蔽指定用户。
+- 支持关键词黑名单。
+- 支持重复消息合并。
+- 支持最大消息长度。
+- 支持单位时间最大消息数量。
+- 弹幕过多时进入队列，并允许丢弃过期普通弹幕。
+- Super Chat 和礼物事件具有更高优先级。
+- 系统通知默认不进入滚动弹幕轨道。
+
+10. 弹幕布局
+------------
+
+- 使用固定轨道避免文字相互覆盖。
+- 新消息优先选择空闲轨道。
+- 没有空闲轨道时进入短队列。
+- 每条消息具有最大显示时间。
+- 文本不得超出屏幕安全区域。
+- 支持 HiDPI 和不同缩放比例。
+- 多显示器场景下使用每个输出的 logical size。
+- 浮层宽度随输出尺寸变化，字号不随窗口宽度无限缩放。
+
+11. 配置
+--------
+
+建议配置文件位置：
+
+~/.config/bilioverlay/config.toml
+
+示例字段：
+
+[room]
+room_id = 0
+auto_connect = true
+
+[overlay]
+mode = "expanded"
+monitor = "focused"
+height = 160
+opacity = 0.92
+font_size = 24
+track_count = 4
+message_lifetime_seconds = 10
+click_through = true
+
+[filter]
+show_danmaku = true
+show_super_chat = true
+show_gift = true
+show_user_enter = false
+show_system = false
+max_message_length = 120
+max_messages_per_second = 10
+
+[control]
+socket_path = "$XDG_RUNTIME_DIR/bilioverlay.sock"
+
+12. 互动接口
+------------
+
+消息经过过滤后进入规则引擎。规则可以匹配：
+
+- 精确弹幕内容
+- 消息前缀
+- 正则表达式
+- 用户 ID
+- 礼物类型
+- Super Chat 金额区间
+
+允许的动作：
+
+- 播放本地音效
+- 调用 TTS
+- 发送本地 IPC 消息
+- 触发受限的游戏输入
+- 更新投票计数
+- 加入点歌队列
+- 显示特殊动画
+
+默认禁止直接执行未经验证的弹幕文本或任意 Shell 命令。
+
+13. 可靠性
+----------
+
+- 连接断开后指数退避重连。
+- 展开、收起和隐藏不影响 WebSocket 连接。
+- 网络异常时显示离线状态，但不阻塞 UI。
+- 配置文件损坏时使用安全默认值并报告错误。
+- 日志应避免记录登录凭据、Cookie 和访问密钥。
+- 不应要求用户将 Bilibili Cookie 提供给不可信第三方服务。
+- 正式公开发布时优先接入 Bilibili 直播开放平台。
+
+当前弹幕源使用 Bilibili 直播网页客户端使用的公开房间信息/弹幕 WebSocket 接口，不需要 Cookie。该接口由 Bilibili 控制，可能调整；个人使用时连接失败会显示错误并自动重试。公开发布或商业用途应改接官方开放平台。
+
+14. 首版验收标准
+----------------
+
+- 能通过房间号连接并接收普通弹幕。
+- 弹幕能够显示在 niri 普通窗口上方。
+- 弹幕能够显示在 niri 全屏窗口上方。
+- 浮层不参与平铺布局，也不挤压其他窗口。
+- 弹幕区域能够鼠标穿透。
+- 可通过按钮在 Expanded 和 Compact 之间切换。
+- 可通过 niri 快捷键切换 Expanded、Compact 和 Hidden。
+- Hidden 状态下仍能保持连接。
+- 断线后能够自动重连。
+- 程序退出后不残留 Socket 文件或后台进程。
+- 在 1x 和 HiDPI 缩放下文字均清晰且不溢出。
+- 多显示器环境可选择目标输出。
+
+15. 构建、启动与登录自启
+------------------------
+
+Arch Linux 依赖安装：
+
+    sudo pacman -S --needed rust gtk4 gtk4-layer-shell
+
+在项目根目录构建并安装：
+
+    cargo install --path . --locked
+    bilioverlay
+
+首次启动自动创建 ~/.config/bilioverlay/config.toml。设置 [room].room_id 为直播间房间号并重启。登录自启服务模板位于 contrib/bilioverlay.service，可复制到 ~/.config/systemd/user/ 后通过 systemctl --user enable --now bilioverlay.service 启用。更多命令见 README.md。
+
+16. 后续扩展
+------------
+
+- 图形化设置界面
+- 多直播间连接
+- OBS Browser Source 输出
+- 弹幕文字转语音
+- 用户积分和签到
+- 点歌、投票和抽奖
+- 游戏互动插件
+- 可加载的规则脚本
+- systemd --user 服务
+- Flatpak、Arch Linux 和 Nix 打包
